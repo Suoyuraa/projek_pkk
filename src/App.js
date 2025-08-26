@@ -1,47 +1,75 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Trash2, Clock, CheckSquare, Square, ChevronDown, ChevronUp, X, Play, Pause } from "lucide-react";
-import "./NotesBoard.css"; // Import file CSS
+import {
+  Plus,
+  Trash2,
+  Clock,
+  CheckSquare,
+  Square,
+  ChevronDown,
+  ChevronUp,
+  X,
+  Play,
+  Pause,
+  Edit3,
+  Trash
+} from "lucide-react";
+import "./NotesBoard.css";
 
 // ----- helpers -----
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-// ----- types (JSDoc) -----
 /**
- * @typedef {Object} Note
- * @property {string} id
- * @property {string} title
- * @property {string[]} items
- * @property {boolean} expanded
- * @property {boolean} selected
- * @property {boolean} timerEnabled
- * @property {number} timerSeconds
- * @property {number|null} timerTotal
- * @property {boolean} timerRunning
- * @property {number|null} dueDate
- * @property {number} createdAt
- * @property {number} updatedAt
- */
-
-/**
- * Root component – export default for Canvas preview
+ * Root component – export default
  */
 export default function NotesBoard() {
-  const [notes, setNotes] = useState([
-    {
-      id: uid(),
-      title: "Judul",
-      items: ["masukkan teks", "masukkan teks", "masukkan teks"],
-      expanded: false,
-      selected: false,
-      timerEnabled: false,
-      timerSeconds: 0,
-      timerTotal: null,
-      timerRunning: false,
-      dueDate: null,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    },
-  ]);
+  const [notes, setNotes] = useState(() => {
+    try {
+      const localData = window.localStorage.getItem('notes');
+      return localData ? JSON.parse(localData) : [
+        {
+          id: uid(),
+          title: "Judul",
+          items: ["masukkan teks", "masukkan teks", "masukkan teks"],
+          expanded: false,
+          selected: false,
+          timerEnabled: false,
+          timerSeconds: 0,
+          timerTotal: null,
+          timerRunning: false,
+          dueDate: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ];
+    } catch (error) {
+      console.error("Failed to load notes from local storage", error);
+      return [
+        {
+          id: uid(),
+          title: "Judul",
+          items: ["masukkan teks", "masukkan teks", "masukkan teks"],
+          expanded: false,
+          selected: false,
+          timerEnabled: false,
+          timerSeconds: 0,
+          timerTotal: null,
+          timerRunning: false,
+          dueDate: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ];
+    }
+  });
+
+  // Save notes to local storage whenever the notes state changes
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('notes', JSON.stringify(notes));
+    } catch (error) {
+      console.error("Failed to save notes to local storage", error);
+    }
+  }, [notes]);
 
   const [history, setHistory] = useState([]);
 
@@ -53,7 +81,6 @@ export default function NotesBoard() {
           if (!n.timerEnabled || !n.timerRunning || n.timerSeconds <= 0) return n;
           const next = { ...n, timerSeconds: n.timerSeconds - 1 };
           if (next.timerSeconds <= 0) {
-            // stop & collapse when finished
             next.timerRunning = false;
             next.expanded = false;
             next.updatedAt = Date.now();
@@ -69,7 +96,8 @@ export default function NotesBoard() {
     const newNote = {
       id: uid(),
       title: "Judul",
-      items: [],
+      // Ubah baris ini untuk menambahkan item default
+      items: ["masukkan teks", "masukkan teks", "masukkan teks"], 
       expanded: true,
       selected: false,
       timerEnabled: false,
@@ -167,23 +195,302 @@ export default function NotesBoard() {
             </div>
           ))}
         </div>
+
+        {/* === Jam Interaktif sesuai desain kamu === */}
+        <ClockPlanner />
       </div>
     </div>
   );
 }
 
+/* ================= ClockPlanner ================= */
+function ClockPlanner() {
+  // Struktur: { [hour: string]: Array<{id, text, minutes}> }
+  const [activities, setActivities] = useState(() => {
+    try {
+      const raw = localStorage.getItem("clockActivities");
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  // waktu real-time WIB
+  const [time, setTime] = useState(() => getWIB(new Date()));
+  useEffect(() => {
+    const t = setInterval(() => setTime(getWIB(new Date())), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  // persist
+  useEffect(() => {
+    localStorage.setItem("clockActivities", JSON.stringify(activities));
+  }, [activities]);
+
+  // form add/edit
+  const [form, setForm] = useState({ id: null, hour: 1, minutes: 0, text: "" });
+
+  const submitForm = (e) => {
+    e.preventDefault();
+    const hourKey = `${form.hour}:${form.minutes.toString().padStart(2, '0')}`;
+    if (!form.text.trim()) return;
+
+    setActivities((prev) => {
+      const list = prev[hourKey] ? [...prev[hourKey]] : [];
+      if (form.id) {
+        // edit
+        const idx = list.findIndex((x) => x.id === form.id);
+        if (idx !== -1) list[idx] = { ...list[idx], text: form.text.trim() };
+      } else {
+        list.push({ id: uid(), text: form.text.trim() });
+      }
+      return { ...prev, [hourKey]: list };
+    });
+
+    setForm({ id: null, hour: 1, minutes: 0, text: "" });
+  };
+
+  const startEdit = (hourKey, item) => {
+    const [hour, minutes] = hourKey.split(':');
+    setForm({ id: item.id, hour: parseInt(hour), minutes: parseInt(minutes), text: item.text });
+  };
+
+  const removeItem = (hourKey, id) => {
+    setActivities((prev) => {
+      const list = (prev[hourKey] || []).filter((x) => x.id !== id);
+      const next = { ...prev };
+      if (list.length) next[hourKey] = list;
+      else delete next[hourKey];
+      return next;
+    });
+    if (form.id === id) setForm({ id: null, hour: 1, minutes: 0, text: "" });
+  };
+
+  // geometry
+  const size = 340;
+  const radius = 130;
+  const center = { x: size / 2, y: size / 2 };
+  
+  // Fungsi untuk mengonversi jam dan menit ke derajat
+  const timeToAngleDeg = (hour, minutes) => {
+    // Setiap jam = 30 derajat, setiap menit = 0.5 derajat
+    return minutes * 6;;
+  };
+  
+  const polarToXY = (angleDeg, r) => {
+    const rad = (Math.PI / 180) * (angleDeg - 90);
+    return { x: center.x + r * Math.cos(rad), y: center.y + r * Math.sin(rad) };
+  };
+
+  // current time hands
+  const hourDeg = timeToAngleDeg(time.getHours(), time.getMinutes());
+  const minuteDeg = time.getMinutes() * 6;
+
+  return (
+    <div className="clock-wrapper">
+      <div className="clock-planner-header">
+        <h2>Perencana Waktu</h2>
+        <div className="current-time-display">
+          <Clock size={16} />
+          <span>WITA: {time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+        </div>
+      </div>
+
+      <div className="clock-and-list">
+        {/* Clock SVG */}
+        <div className="clock-container">
+          <svg className="clock-svg" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+            {/* border */}
+            <circle cx={center.x} cy={center.y} r={radius} className="clock-border" fill="white" />
+            
+            numbers
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => {
+              const p = polarToXY(n * 30, radius - 20);
+              return (
+                <text
+                  key={n}
+                  x={p.x}
+                  y={p.y}
+                  className="clock-number"
+                  textAnchor="middle"
+                  alignmentBaseline="middle"
+                >
+                  {n}
+                </text>
+              );
+            })}
+
+            {/* activity markers - garis sederhana tanpa panah */}
+            {Object.entries(activities).flatMap(([timeKey, list]) => {
+              const [hour, minutes] = timeKey.split(':').map(Number);
+              const angleDeg = timeToAngleDeg(hour, minutes);
+              
+              return list.map((item) => {
+                const lineEnd = polarToXY(angleDeg, radius - 10);
+                const textPos = polarToXY(angleDeg, radius - 25);
+                
+                return (
+                  <g key={item.id}>
+                    <line
+                      x1={center.x}
+                      y1={center.y}
+                      x2={lineEnd.x}
+                      y2={lineEnd.y}
+                      className="activity-line"
+                      strokeWidth="2"
+                    />
+                    <text
+                      x={textPos.x - 5}
+                      y={textPos.y + 15}
+                      className="activity-text"
+                      textAnchor="middle"
+                      alignmentBaseline="middle"
+                      fontSize="10"
+                    >
+                      {item.text}
+                    </text>
+                  </g>
+                );
+              });
+            })}
+
+            {/* current time hands */}
+            <line
+              x1={center.x}
+              y1={center.y}
+              x2={polarToXY(hourDeg, radius * 0.5).x}
+              y2={polarToXY(hourDeg, radius * 0.5).y}
+              className="hand-hour"
+              strokeWidth="4"
+            />
+            <line
+              x1={center.x}
+              y1={center.y}
+              x2={polarToXY(minuteDeg, radius * 0.8).x}
+              y2={polarToXY(minuteDeg, radius * 0.8).y}
+              className="hand-minute"
+              strokeWidth="2"
+            />
+            <circle cx={center.x} cy={center.y} r="4" fill="black" />
+            
+            {/* center circle with current time ini jika ingin ada angka di tengah jamnya */}
+            {/* <text
+              x={center.x}
+              y={center.y}
+              className="center-time"
+              textAnchor="middle"
+              alignmentBaseline="middle"
+              fontSize="12"
+            >
+              {time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+            </text> */}
+          </svg>
+        </div>
+
+        {/* list + form */}
+        <div className="clock-controls">
+          <form onSubmit={submitForm} className="clock-form">
+            <div className="time-inputs">
+              <select
+                value={form.hour}
+                onChange={(e) => setForm({...form, hour: parseInt(e.target.value)})}
+                className="time-select"
+              >
+                {Array.from({ length: 12 }, (_, i) => i + 1).map((h) => (
+                  <option key={h} value={h}>{h.toString().padStart(2, '0')}</option>
+                ))}
+              </select>
+              <span>:</span>
+              <select
+                value={form.minutes}
+                onChange={(e) => setForm({...form, minutes: parseInt(e.target.value)})}
+                className="time-select"
+              >
+                {Array.from({ length: 60 }, (_, i) => i).map((m) => (
+                  <option key={m} value={m}>{m.toString().padStart(2, '0')}</option>
+                ))}
+              </select>
+            </div>
+            
+            <input
+              placeholder="Keterangan aktivitas"
+              value={form.text}
+              onChange={(e) => setForm({...form, text: e.target.value})}
+              className="activity-input"
+            />
+            
+            <div className="form-buttons">
+              <button type="submit" className="btn btn-add">
+                {form.id ? <Edit3 size={14} /> : <Plus size={14} />}
+                {form.id ? "Simpan" : "Tambah"}
+              </button>
+              {form.id && (
+                <button
+                  type="button"
+                  className="btn btn-cancel"
+                  onClick={() => setForm({ id: null, hour: 1, minutes: 0, text: "" })}
+                >
+                  Batal
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* daftar aktivitas */}
+          <div className="activities-list">
+            <h3>Jadwal Aktivitas</h3>
+            {Object.keys(activities).length === 0 ? (
+              <div className="empty-state">Belum ada aktivitas</div>
+            ) : (
+              <div className="activities-container">
+                {Object.entries(activities)
+                  .sort(([timeA], [timeB]) => timeA.localeCompare(timeB))
+                  .map(([timeKey, list]) =>
+                    list.map((item) => (
+                      <div key={item.id} className="activity-item">
+                        <span className="activity-time">{timeKey}</span>
+                        <span className="activity-desc">{item.text}</span>
+                        <div className="activity-actions">
+                          <button
+                            onClick={() => startEdit(timeKey, item)}
+                            className="icon-btn"
+                            title="Edit"
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            onClick={() => removeItem(timeKey, item.id)}
+                            className="icon-btn"
+                            title="Hapus"
+                          >
+                            <Trash size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================= CompactCard ================= */
 function CompactCard({ note, onClick, onToggleSelect }) {
   const getDueDateStatus = () => {
     if (!note.dueDate) return null;
-    
+
     const now = new Date();
     const dueDate = new Date(note.dueDate);
     const diffTime = dueDate.getTime() - now.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
+
     let colorClass = "due-date-gray";
     let text = "";
-    
+
     if (diffDays < 0) {
       colorClass = "due-date-red-dark";
       text = `${Math.abs(diffDays)} hari lalu`;
@@ -200,7 +507,7 @@ function CompactCard({ note, onClick, onToggleSelect }) {
       colorClass = "due-date-green";
       text = `${diffDays} hari lagi`;
     }
-    
+
     return { colorClass, text };
   };
 
@@ -208,7 +515,6 @@ function CompactCard({ note, onClick, onToggleSelect }) {
 
   return (
     <div className="compact-card-wrapper">
-      {/* Checkbox di atas */}
       <div className="checkbox-container">
         <label className="checkbox-label">
           <input
@@ -224,8 +530,7 @@ function CompactCard({ note, onClick, onToggleSelect }) {
           <span className="checkbox-text">Pilih</span>
         </label>
       </div>
-      
-      {/* Card content */}
+
       <button onClick={onClick} className="compact-card">
         <div className="card-content">
           <h3 className="card-title">
@@ -235,21 +540,27 @@ function CompactCard({ note, onClick, onToggleSelect }) {
             {note.items.length === 0 ? (
               <div className="empty-state">(Kosong)</div>
             ) : (
-              <ol className="items-list">
-                {note.items.slice(0, 4).map((item, i) => (
-                  <li key={i} className="item-text">
-                    {item.length > 40 ? `${item.substring(0, 40)}...` : item}
-                  </li>
-                ))}
-                {note.items.length > 4 && (
-                  <li className="more-items">+{note.items.length - 4} lainnya...</li>
-                )}
-              </ol>
+              // <ol className="items-list scrollable">
+              //   {note.items.slice(0, 4).map((item, i) => (
+              //     <li key={i} className="item-text">
+              //       {item.length > 40 ? `${item.substring(0, 40)}...` : item}
+              //     </li>
+              //     <li key={i} className="item-text">{item}</li>
+              //   ))}
+              //   {note.items.length > 4 && (
+              //     <li className="more-items">+{note.items.length - 4} lainnya...</li>
+              //   )}
+              // </ol>
+              <ol className="items-list scrollable">
+  {note.items.map((item, i) => (
+    <li key={i} className="item-text">{item}</li>
+  ))}
+</ol>
+
             )}
           </div>
         </div>
-        
-        {/* Footer info */}
+
         <div className="card-footer">
           <div className="footer-info">
             <div className="timer-info">
@@ -276,6 +587,7 @@ function CompactCard({ note, onClick, onToggleSelect }) {
   );
 }
 
+/* ================= NoteEditor ================= */
 function NoteEditor({
   note,
   onClose,
@@ -331,7 +643,6 @@ function NoteEditor({
           className="title-input"
         />
 
-        {/* items */}
         <div className="items-section">
           <label className="section-label">Isi catatan</label>
           <ol className="items-editor-list">
@@ -378,7 +689,6 @@ function NoteEditor({
           </div>
         </div>
 
-        {/* timer */}
         <div className="timer-section">
           <div className="timer-header">
             <div className="timer-title">
@@ -403,9 +713,9 @@ function NoteEditor({
                 onChange={(e) => onTimerSet(Number(e.target.value || 0))}
               />
               {!note.timerRunning ? (
-                <button 
-                  onClick={startTimer} 
-                  disabled={!note.timerTotal} 
+                <button
+                  onClick={startTimer}
+                  disabled={!note.timerTotal}
                   className={`timer-btn ${note.timerTotal ? "timer-btn-active" : "timer-btn-disabled"}`}
                 >
                   <Play size={16} /> Mulai
@@ -419,7 +729,6 @@ function NoteEditor({
           )}
         </div>
 
-        {/* tanggal target */}
         <div className="date-section">
           <div className="date-header">
             <div className="date-title">
@@ -435,7 +744,6 @@ function NoteEditor({
           <input
             type="date"
             className="date-input"
-            
             value={
               note.dueDate
                 ? new Date(note.dueDate).toISOString().split("T")[0]
@@ -452,6 +760,7 @@ function NoteEditor({
   );
 }
 
+/* ================= Toggle ================= */
 function Toggle({ checked, onChange }) {
   return (
     <button
@@ -465,6 +774,7 @@ function Toggle({ checked, onChange }) {
   );
 }
 
+/* ===== Utils untuk Notes ===== */
 function formatSeconds(s) {
   const sec = Math.max(0, Math.floor(s || 0));
   const m = Math.floor(sec / 60);
@@ -474,12 +784,12 @@ function formatSeconds(s) {
 
 function getDueDateColor(dueDate) {
   if (!dueDate) return "due-date-gray";
-  
+
   const now = new Date();
   const due = new Date(dueDate);
   const diffTime = due.getTime() - now.getTime();
   const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  
+
   if (diffDays < 0) return "due-date-red-dark";
   if (diffDays === 0) return "due-date-red-dark";
   if (diffDays === 1) return "due-date-red";
@@ -489,145 +799,21 @@ function getDueDateColor(dueDate) {
 
 function getDueDateText(dueDate) {
   if (!dueDate) return "";
-  
+
   const now = new Date();
   const due = new Date(dueDate);
   const diffTime = due.getTime() - now.getTime();
   const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  
+
   if (diffDays < 0) return `${Math.abs(diffDays)} hari lalu`;
   if (diffDays === 0) return "Hari ini";
   if (diffDays === 1) return "Besok";
   return `${diffDays} hari lagi`;
 }
 
-function InteractiveClock() {
-  const [notes, setNotes] = useState(() => {
-    const saved = localStorage.getItem("clockNotes");
-    return saved ? JSON.parse(saved) : {};
-  });
-
-  const [time, setTime] = useState(new Date());
-
-  // Update waktu WIB setiap detik
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const now = new Date();
-      const wibTime = new Date(
-        now.getTime() +
-          7 * 60 * 60 * 1000 -
-          now.getTimezoneOffset() * 60 * 1000
-      );
-      setTime(wibTime);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  // Simpan catatan ke localStorage setiap kali notes berubah
-  useEffect(() => {
-    localStorage.setItem("clockNotes", JSON.stringify(notes));
-  }, [notes]);
-
-  // Fungsi klik angka jam
-  const handleClickHour = (hour) => {
-    const currentText = notes[hour] || "";
-    const newText = prompt(
-      `Keterangan untuk jam ${hour}:`,
-      currentText
-    );
-    if (newText !== null) {
-      setNotes((prev) => ({
-        ...prev,
-        [hour]: newText.trim(),
-      }));
-    }
-  };
-
-  const radius = 100;
-  const center = { x: 150, y: 150 };
-
-  // Posisi angka jam
-  const getPos = (num) => {
-    const angle = (Math.PI / 6) * (num - 3);
-    return {
-      x: center.x + radius * Math.cos(angle),
-      y: center.y + radius * Math.sin(angle),
-    };
-  };
-
-  // Sudut jarum jam & menit
-  const hourAngle =
-    ((time.getHours() % 12) + time.getMinutes() / 60) * 30;
-  const minuteAngle = time.getMinutes() * 6;
-
-  const getHandPos = (angle, length) => {
-    const rad = (Math.PI / 180) * angle;
-    return {
-      x: center.x + length * Math.cos(rad - Math.PI / 2),
-      y: center.y + length * Math.sin(rad - Math.PI / 2),
-    };
-  };
-
-  return (
-    <div className="clock-container">
-      {/* Jam analog */}
-      <div className="clock-wrapper">
-        <svg width="300" height="300" className="clock-svg">
-          <circle
-            cx={center.x}
-            cy={center.y}
-            r={radius}
-            className="clock-border"
-          />
-          {[...Array(12)].map((_, i) => {
-            const num = i + 1;
-            const pos = getPos(num);
-            return (
-              <text
-                key={num}
-                x={pos.x}
-                y={pos.y}
-                textAnchor="middle"
-                alignmentBaseline="middle"
-                className="clock-number"
-                onClick={() => handleClickHour(num)}
-              >
-                {num}
-              </text>
-            );
-          })}
-
-          {/* Jarum jam */}
-          <line
-            x1={center.x}
-            y1={center.y}
-            x2={getHandPos(hourAngle, radius * 0.5).x}
-            y2={getHandPos(hourAngle, radius * 0.5).y}
-            className="hand-hour"
-          />
-          {/* Jarum menit */}
-          <line
-            x1={center.x}
-            y1={center.y}
-            x2={getHandPos(minuteAngle, radius * 0.8).x}
-            y2={getHandPos(minuteAngle, radius * 0.8).y}
-            className="hand-minute"
-          />
-          <circle cx={center.x} cy={center.y} r="4" fill="black" />
-        </svg>
-      </div>
-
-      {/* Keterangan jam */}
-      <div className="clock-info">
-        <h3>Waktu (WIB): {time.toLocaleTimeString("id-ID")}</h3>
-        <ol>
-          {Object.entries(notes).map(([hour, text]) => (
-            <li key={hour}>
-              {hour}. {text || "(kosong)"}
-            </li>
-          ))}
-        </ol>
-      </div>
-    </div>
-  );
+/* ===== Utils WIB ===== */
+function getWIB(date) {
+  // WIB = UTC+7. Ambil UTC time lalu tambahkan 7 jam.
+  const utc = date.getTime() + date.getTimezoneOffset() * 60000;
+  return new Date(utc + 8 * 3600000);
 }
